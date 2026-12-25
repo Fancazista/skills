@@ -144,29 +144,23 @@ function validateRelativeAsset(
   return { findings: [], resolvedPath: realTarget };
 }
 
-function parseFrontmatter(content: string): Record<string, string> | null {
+type FrontmatterResult =
+  | { ok: true; data: Record<string, unknown> }
+  | { ok: false; error: string };
+
+function parseFrontmatter(content: string): FrontmatterResult | null {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!match) return null;
 
-  const fields: Record<string, string> = {};
-  const lines = match[1].split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const kv = lines[i].match(/^([a-zA-Z_][a-zA-Z0-9_-]*):\s*(.*)$/);
-    if (!kv) continue;
-    const key = kv[1];
-    let val = kv[2].trim();
-    if (val === ">-" || val === ">" || val === "|-" || val === "|") {
-      const folded: string[] = [];
-      while (i + 1 < lines.length && /^[ \t]+/.test(lines[i + 1])) {
-        folded.push(lines[++i].trim());
-      }
-      val = folded.join(" ").trim();
-    } else if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
+  try {
+    const parsed = Bun.YAML.parse(match[1]);
+    if (!isRecord(parsed)) {
+      return { ok: false, error: "Frontmatter must be a YAML mapping" };
     }
-    fields[key] = val;
+    return { ok: true, data: parsed };
+  } catch (err) {
+    return { ok: false, error: `Invalid YAML frontmatter: ${err instanceof Error ? err.message : String(err)}` };
   }
-  return fields;
 }
 
 function validateHookHandlers(
@@ -424,14 +418,19 @@ function checkSkills(root: string): Finding[] {
       out.push(finding("skills", rel, "Missing YAML frontmatter"));
       continue;
     }
-    if (!fm.name || !KEBAB_CASE.test(fm.name)) {
-      out.push(finding("skills", rel, "Frontmatter name must be lowercase kebab-case"));
-    } else if (seenNames.has(fm.name)) {
-      out.push(finding("skills", rel, `Duplicate skill name: ${fm.name}`));
-    } else {
-      seenNames.add(fm.name);
+    if (!fm.ok) {
+      out.push(finding("skills", rel, fm.error));
+      continue;
     }
-    if (!fm.description || fm.description.trim().length === 0) {
+    const { name, description } = fm.data;
+    if (typeof name !== "string" || !KEBAB_CASE.test(name)) {
+      out.push(finding("skills", rel, "Frontmatter name must be lowercase kebab-case"));
+    } else if (seenNames.has(name)) {
+      out.push(finding("skills", rel, `Duplicate skill name: ${name}`));
+    } else {
+      seenNames.add(name);
+    }
+    if (typeof description !== "string" || description.trim().length === 0) {
       out.push(finding("skills", rel, "Frontmatter description must be non-empty"));
     }
   }

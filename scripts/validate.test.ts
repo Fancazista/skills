@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validatePlugin } from "./validate";
@@ -183,5 +183,62 @@ describe("validatePlugin", () => {
         expect(res.findings.some((f) => f.message.includes("escapes the plugin root"))).toBe(true);
       },
     );
+  });
+
+  it("validates nested YAML and reports malformed YAML frontmatter", () => {
+    withFixture(
+      {
+        "plugin.json": VALID_MANIFEST,
+        "skills/nested/SKILL.md":
+          "---\nname: nested\ndescription: >-\n  Handles nested metadata.\nmetadata:\n  category: tooling\n  tags:\n    - cli\n---\nBody",
+        "skills/broken/SKILL.md": "---\nname: broken\ndescription: [unterminated\n---\nBody",
+      },
+      (dir) => {
+        const res = validatePlugin(dir);
+        expect(res.ok).toBe(false);
+        expect(res.findings.some((f) => f.file === "skills/nested/SKILL.md")).toBe(false);
+        expect(
+          res.findings.some(
+            (f) => f.file === "skills/broken/SKILL.md" && f.message.includes("Invalid YAML frontmatter"),
+          ),
+        ).toBe(true);
+      },
+    );
+  });
+
+  it("rejects symlinked theme wallpaper escaping the plugin root", () => {
+    const outsideDir = mkdtempSync(join(tmpdir(), "fanca-outside-"));
+    const outsideSvg = join(outsideDir, "outside.svg");
+    writeFileSync(outsideSvg, '<svg xmlns="http://www.w3.org/2000/svg"></svg>', "utf8");
+    try {
+      withFixture(
+        {
+          "plugin.json": VALID_MANIFEST,
+          "themes/linked.json": JSON.stringify({
+            id: "linked",
+            label: "Fanca Linked",
+            mode: "dark",
+            wallpapers: { home: { src: "assets/escape.svg" } },
+          }),
+        },
+        (dir) => {
+          mkdirSync(join(dir, "assets"), { recursive: true });
+          try {
+            symlinkSync(outsideSvg, join(dir, "assets", "escape.svg"));
+          } catch (err) {
+            const code = (err as NodeJS.ErrnoException).code;
+            if (process.platform === "win32" && (code === "EPERM" || code === "EACCES")) {
+              return;
+            }
+            throw err;
+          }
+          const res = validatePlugin(dir);
+          expect(res.ok).toBe(false);
+          expect(res.findings.some((f) => f.message.includes("resolves outside the plugin root"))).toBe(true);
+        },
+      );
+    } finally {
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 });
