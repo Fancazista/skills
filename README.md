@@ -4,6 +4,14 @@ Personal plugin for Google Antigravity, including the Antigravity app, the `agy`
 
 This repository holds skills, custom agents, rules, lifecycle hooks, MCP server configurations, CLIs, scripts, and UI themes in one plugin.
 
+## Install
+
+Install the plugin with the Antigravity CLI.
+
+```sh
+agy plugin install https://github.com/Fancazista/skills
+```
+
 ## Standards
 
 Verify and follow the official `/agy-customizations` and `/antigravity-guide` skills for current Google Antigravity plugin layout, manifest fields, hooks, rules, MCP servers, and theme standards.
