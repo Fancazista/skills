@@ -26,4 +26,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Report vu
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Code, skills, scripts, and documentation are licensed under the MIT License. See [LICENSE](LICENSE).
+
+`assets/logo.webp` is Copyright (c) 2026 Samuele Lucariello. You may display it to link to or describe this project. Do not use it to impersonate the author or imply endorsement.
