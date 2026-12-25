@@ -4,6 +4,30 @@ Personal plugin for Google Antigravity, including the Antigravity app, the `agy`
 
 This repository holds skills, custom agents, rules, lifecycle hooks, MCP server configurations, CLIs, scripts, and UI themes in one plugin.
 
+## Install
+
+Install the plugin with the Antigravity CLI.
+
+```sh
+agy plugin install https://github.com/Fancazista/skills
+```
+
+Without the CLI, clone the repository into the global plugins folder. This works for the Antigravity app, the Antigravity IDE, and the `agy` CLI.
+
+macOS, Linux, or Git Bash:
+
+```sh
+git clone https://github.com/Fancazista/skills.git ~/.gemini/config/plugins/fanca
+```
+
+Windows PowerShell:
+
+```powershell
+git clone https://github.com/Fancazista/skills.git "$env:USERPROFILE\.gemini\config\plugins\fanca"
+```
+
+To enable the plugin inside one repository only, clone it into `.agents/plugins/fanca` at that repository root. To load it from another directory, add the parent folder containing `fanca/` to `entries` in `~/.gemini/config/plugins.json` or `.agents/plugins.json`.
+
 ## Standards
 
 Verify and follow the official `/agy-customizations` and `/antigravity-guide` skills for current Google Antigravity plugin layout, manifest fields, hooks, rules, MCP servers, and theme standards.
