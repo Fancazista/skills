@@ -29,5 +29,8 @@ jobs:
       - name: Install dev dependencies
         run: bun install --frozen-lockfile
 
+      - name: Install designmd CLI
+        run: bun add -g @google/design.md@0.5.0
+
       - name: Run checks (typecheck, lint, format, validate, test)
         run: bun run check
