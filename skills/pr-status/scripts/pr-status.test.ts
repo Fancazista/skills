@@ -4,6 +4,7 @@ import {
   formatError,
   formatHuman,
   HELP_TEXT,
+  interpretChecksResult,
   parseArgs,
   parsePrChecksJson,
   parsePrViewJson,
@@ -218,5 +219,25 @@ describe("boundary JSON parsers", () => {
     expect(parsePrChecksJson("{}").ok).toBe(false);
     expect(parsePrChecksJson(JSON.stringify([{ name: "missing-bucket" }])).ok).toBe(false);
     expect(parsePrChecksJson("not json").ok).toBe(false);
+  });
+
+  it("classifies gh pr checks results by exit status before parsing JSON", () => {
+    const sample = JSON.stringify([{ name: "validate", state: "SUCCESS", bucket: "pass", workflow: "CI", link: null }]);
+    expect(interpretChecksResult({ status: 0, stdout: sample, stderr: "" }).ok).toBe(true);
+    expect(interpretChecksResult({ status: 8, stdout: sample, stderr: "" }).ok).toBe(true);
+    expect(interpretChecksResult({ status: 1, stdout: "", stderr: "no checks reported on the 'main' branch" })).toEqual(
+      {
+        ok: true,
+        checks: [],
+      },
+    );
+
+    const ghErr = interpretChecksResult({ status: 2, stdout: "[error] bad gateway", stderr: "" });
+    expect(ghErr.ok).toBe(false);
+    if (!ghErr.ok) expect(ghErr.code).toBe("gh");
+
+    const parseErr = interpretChecksResult({ status: 0, stdout: "[bad json", stderr: "" });
+    expect(parseErr.ok).toBe(false);
+    if (!parseErr.ok) expect(parseErr.code).toBe("parse");
   });
 });

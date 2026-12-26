@@ -64,12 +64,16 @@ export type PrViewPayload = Omit<PrStatusSummary, "durationSec" | "checks" | "fa
 
 export type JsonParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
-type GhResult = {
+export type GhResult = {
   status: number;
   stdout: string;
   stderr: string;
   missingBinary?: boolean;
 };
+
+export type ChecksInterpretation =
+  | { ok: true; checks: CheckSummary[] }
+  | { ok: false; code: "parse" | "gh"; error: string };
 
 const DEFAULT_INTERVAL_SEC = 15;
 const DEFAULT_TIMEOUT_SEC = 900;
@@ -460,6 +464,23 @@ export function parsePrChecksJson(raw: string): JsonParseResult<CheckSummary[]> 
   return { ok: true, value: out };
 }
 
+export function interpretChecksResult(res: GhResult): ChecksInterpretation {
+  const trimmed = res.stdout.trim();
+  const noChecks = res.stderr.toLowerCase().includes("no checks reported");
+  if (res.status === 0 || res.status === 1 || res.status === 8) {
+    if (trimmed.length === 0 && noChecks) return { ok: true, checks: [] };
+    if (trimmed.startsWith("[")) {
+      const parsed = parsePrChecksJson(trimmed);
+      if (!parsed.ok) return { ok: false, code: "parse", error: parsed.error };
+      return { ok: true, checks: parsed.value };
+    }
+    if (res.status === 0 && trimmed.length === 0) return { ok: true, checks: [] };
+    return { ok: false, code: "gh", error: res.stderr.trim() || trimmed };
+  }
+  if (noChecks) return { ok: true, checks: [] };
+  return { ok: false, code: "gh", error: res.stderr.trim() || trimmed };
+}
+
 function fetchStatus(opts: CliOptions, startedAtMs: number): { summary: PrStatusSummary; exitCode: number } {
   const repoArgs = opts.repo ? ["-R", opts.repo] : [];
   const viewArgs = [
@@ -498,31 +519,28 @@ function fetchStatus(opts: CliOptions, startedAtMs: number): { summary: PrStatus
   const checksArgs = ["pr", "checks", String(pr.number), ...repoArgs, "--json", "name,state,bucket,workflow,link"];
   const checksRes = runGh(checksArgs);
   // gh pr checks exits 0 (pass), 1 (fail), 8 (pending) while still returning valid JSON.
-  let rawChecks: CheckSummary[] = [];
-  const trimmedChecks = checksRes.stdout.trim();
-  if (trimmedChecks.startsWith("[")) {
-    const checksParsed = parsePrChecksJson(trimmedChecks);
-    if (!checksParsed.ok) {
+  const interpreted = interpretChecksResult(checksRes);
+  if (!interpreted.ok) {
+    if (interpreted.code === "parse") {
       fail(
         {
-          error: `Failed to parse gh pr checks JSON: ${checksParsed.error}`,
+          error: `Failed to parse gh pr checks JSON: ${interpreted.error}`,
           code: "parse",
           hint: `Re-run with: gh pr checks ${pr.number}${opts.repo ? ` -R ${opts.repo}` : ""}`,
         },
         opts.json,
       );
     }
-    rawChecks = checksParsed.value;
-  } else if (checksRes.status !== 0 && !checksRes.stderr.toLowerCase().includes("no checks reported")) {
     fail(
       {
-        error: `gh pr checks failed: ${checksRes.stderr.trim() || trimmedChecks}`,
+        error: `gh pr checks failed: ${interpreted.error}`,
         code: "gh",
         hint: ghErrorHint(checksRes),
       },
       opts.json,
     );
   }
+  const rawChecks = interpreted.checks;
 
   const counts = summarizeChecks(rawChecks);
   const failedRunIds = new Map<string, string>();

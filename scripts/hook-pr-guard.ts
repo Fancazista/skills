@@ -84,12 +84,21 @@ export function evaluateCommand(commandLine: string, pluginRoot: string): HookDe
   return ALLOW;
 }
 
+export function parseHookInput(raw: string): HookInput | null {
+  if (!raw || raw.trim().length === 0) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    return parsed as HookInput;
+  } catch {
+    return null;
+  }
+}
+
 async function main(): Promise<void> {
   const raw = await new Response(Bun.stdin.stream()).text();
-  let input: HookInput;
-  try {
-    input = JSON.parse(raw) as HookInput;
-  } catch {
+  const input = parseHookInput(raw);
+  if (input === null) {
     process.stdout.write(JSON.stringify(ALLOW));
     return;
   }

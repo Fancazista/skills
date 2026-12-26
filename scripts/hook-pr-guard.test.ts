@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { evaluateCommand } from "./hook-pr-guard";
+import { evaluateCommand, parseHookInput } from "./hook-pr-guard";
 
 const ROOT = "C:/Users/example/.gemini/config/plugins/fanca";
 
@@ -47,5 +47,17 @@ describe("evaluateCommand", () => {
     if (res.decision === "deny") {
       expect(res.reason).toContain("C:/Users/alice/.gemini/config/plugins/fanca/skills/pr-status/scripts/pr-status.ts");
     }
+  });
+});
+
+describe("parseHookInput", () => {
+  it("parses valid JSON objects and returns null for empty, malformed, or non-object payloads", () => {
+    expect(parseHookInput('{"toolCall":{"args":{"CommandLine":"gh pr checks"}}}')).toEqual({
+      toolCall: { args: { CommandLine: "gh pr checks" } },
+    });
+    expect(parseHookInput("")).toBeNull();
+    expect(parseHookInput("{not json")).toBeNull();
+    expect(parseHookInput("[]")).toBeNull();
+    expect(parseHookInput("null")).toBeNull();
   });
 });

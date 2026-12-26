@@ -18,6 +18,26 @@ function withFixture(files: Record<string, string>, fn: (dir: string) => void): 
   }
 }
 
+function canCreateFileSymlink(): boolean {
+  const dir = mkdtempSync(join(tmpdir(), "fanca-symprobe-"));
+  try {
+    const target = join(dir, "target.txt");
+    writeFileSync(target, "ok", "utf8");
+    symlinkSync(target, join(dir, "link.txt"));
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (process.platform === "win32" && (code === "EPERM" || code === "EACCES")) {
+      return false;
+    }
+    throw err;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const CAN_CREATE_SYMLINK = canCreateFileSymlink();
+
 const VALID_MANIFEST = JSON.stringify({
   name: "fanca",
   description: "Test plugin",
@@ -206,7 +226,7 @@ describe("validatePlugin", () => {
     );
   });
 
-  it("rejects symlinked theme wallpaper escaping the plugin root", () => {
+  it.skipIf(!CAN_CREATE_SYMLINK)("rejects symlinked theme wallpaper escaping the plugin root", () => {
     const outsideDir = mkdtempSync(join(tmpdir(), "fanca-outside-"));
     const outsideSvg = join(outsideDir, "outside.svg");
     writeFileSync(outsideSvg, '<svg xmlns="http://www.w3.org/2000/svg"></svg>', "utf8");
@@ -223,15 +243,7 @@ describe("validatePlugin", () => {
         },
         (dir) => {
           mkdirSync(join(dir, "assets"), { recursive: true });
-          try {
-            symlinkSync(outsideSvg, join(dir, "assets", "escape.svg"));
-          } catch (err) {
-            const code = (err as NodeJS.ErrnoException).code;
-            if (process.platform === "win32" && (code === "EPERM" || code === "EACCES")) {
-              return;
-            }
-            throw err;
-          }
+          symlinkSync(outsideSvg, join(dir, "assets", "escape.svg"));
           const res = validatePlugin(dir);
           expect(res.ok).toBe(false);
           expect(res.findings.some((f) => f.message.includes("resolves outside the plugin root"))).toBe(true);
