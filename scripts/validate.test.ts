@@ -310,4 +310,27 @@ describe("validatePlugin", () => {
       },
     );
   });
+
+  it("requires boolean disable-model-invocation when set in skill frontmatter", () => {
+    withFixture(
+      {
+        "plugin.json": VALID_MANIFEST,
+        "skills/valid/SKILL.md":
+          "---\nname: valid\ndescription: Valid skill\ndisable-model-invocation: true\n---\nBody",
+        "skills/invalid/SKILL.md":
+          '---\nname: invalid\ndescription: Invalid skill\ndisable-model-invocation: "true"\n---\nBody',
+      },
+      (dir) => {
+        const res = validatePlugin(dir);
+        expect(res.ok).toBe(false);
+        expect(res.findings.some((f) => f.file === "skills/valid/SKILL.md")).toBe(false);
+        expect(
+          res.findings.some(
+            (f) =>
+              f.file === "skills/invalid/SKILL.md" && f.message.includes("disable-model-invocation must be a boolean"),
+          ),
+        ).toBe(true);
+      },
+    );
+  });
 });
