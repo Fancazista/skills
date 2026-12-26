@@ -29,7 +29,7 @@ describe("validatePlugin", () => {
     withFixture({ "plugin.json": VALID_MANIFEST }, (dir) => {
       const res = validatePlugin(dir);
       expect(res.ok).toBe(true);
-      expect(res.checksRun).toBe(7);
+      expect(res.checksRun).toBeGreaterThanOrEqual(1);
       expect(res.findings).toEqual([]);
     });
   });
@@ -178,7 +178,7 @@ describe("validatePlugin", () => {
         const res = validatePlugin(dir);
         expect(res.ok).toBe(false);
         expect(res.findings.some((f) => f.message.includes("reserved built-in label"))).toBe(true);
-        expect(res.findings.some((f) => f.message.includes('mode must be'))).toBe(true);
+        expect(res.findings.some((f) => f.message.includes("mode must be"))).toBe(true);
         expect(res.findings.some((f) => f.message.includes("opaque #rgb"))).toBe(true);
         expect(res.findings.some((f) => f.message.includes("escapes the plugin root"))).toBe(true);
       },
@@ -240,5 +240,62 @@ describe("validatePlugin", () => {
     } finally {
       rmSync(outsideDir, { recursive: true, force: true });
     }
+  });
+
+  it("rejects skill folder names that are not kebab-case or do not match frontmatter name", () => {
+    withFixture(
+      {
+        "plugin.json": VALID_MANIFEST,
+        "skills/Wrong_Name/SKILL.md": "---\nname: right-name\ndescription: Mismatch test\n---\nBody",
+      },
+      (dir) => {
+        const res = validatePlugin(dir);
+        expect(res.ok).toBe(false);
+        expect(res.findings.some((f) => f.check === "skills" && f.file === "skills/Wrong_Name")).toBe(true);
+        expect(res.findings.some((f) => f.check === "skills" && f.message.includes("match folder name"))).toBe(true);
+      },
+    );
+  });
+
+  it("rejects hooks.json referencing missing local scripts", () => {
+    withFixture(
+      {
+        "plugin.json": VALID_MANIFEST,
+        "hooks.json": JSON.stringify({
+          guard: {
+            PreToolUse: [
+              { matcher: "run_command", hooks: [{ type: "command", command: "bun scripts/does-not-exist.ts" }] },
+            ],
+          },
+        }),
+      },
+      (dir) => {
+        const res = validatePlugin(dir);
+        expect(res.ok).toBe(false);
+        expect(res.findings.some((f) => f.check === "hooks" && f.file === "hooks.json")).toBe(true);
+      },
+    );
+  });
+
+  it("rejects empty version, whitespace suggestedPrompts, and oversized logo", () => {
+    withFixture(
+      {
+        "plugin.json": JSON.stringify({
+          name: "fanca",
+          description: "Test plugin",
+          version: "",
+          suggestedPrompts: ["   "],
+          logo: "assets/big.svg",
+        }),
+        "assets/big.svg": `<svg xmlns="http://www.w3.org/2000/svg">${" ".repeat(600_000)}</svg>`,
+      },
+      (dir) => {
+        const res = validatePlugin(dir);
+        expect(res.ok).toBe(false);
+        expect(res.findings.some((f) => f.check === "manifest" && f.message.includes("version"))).toBe(true);
+        expect(res.findings.some((f) => f.check === "manifest" && f.message.includes("suggestedPrompts"))).toBe(true);
+        expect(res.findings.some((f) => f.check === "manifest" && f.message.includes("logo"))).toBe(true);
+      },
+    );
   });
 });

@@ -54,13 +54,7 @@ const RESERVED_THEME_LABELS = new Set([
 const HOOK_EVENTS_GROUPED = new Set(["PreToolUse", "PostToolUse"]);
 const HOOK_EVENTS_FLAT = new Set(["SessionStart", "PreInvocation", "PostInvocation", "Stop"]);
 const WALLPAPER_SURFACES = ["home", "chat", "chatColumn"] as const;
-const CORE_THEME_SEEDS = new Set([
-  "background",
-  "foreground",
-  "primary",
-  "primaryForeground",
-  "codeForeground",
-]);
+const CORE_THEME_SEEDS = new Set(["background", "foreground", "primary", "primaryForeground", "codeForeground"]);
 
 const MAX_RULE_BYTES = 24_000;
 const MAX_THEME_BYTES = 65_536;
@@ -69,6 +63,9 @@ const MAX_SVG_BYTES = 524_288;
 const MAX_RASTER_BYTES = 4_194_304;
 const OPAQUE_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const KEBAB_CASE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+const LOCAL_SCRIPT_CMD_RE = /^(?:bun|node|python3?)\s+(?:run\s+)?(?:"([^"]+)"|'([^']+)'|(\S+))/i;
+const SCRIPT_EXT_RE = /\.(?:ts|js|mjs|cjs|sh|py)$/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -144,9 +141,7 @@ function validateRelativeAsset(
   return { findings: [], resolvedPath: realTarget };
 }
 
-type FrontmatterResult =
-  | { ok: true; data: Record<string, unknown> }
-  | { ok: false; error: string };
+type FrontmatterResult = { ok: true; data: Record<string, unknown> } | { ok: false; error: string };
 
 function parseFrontmatter(content: string): FrontmatterResult | null {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -163,7 +158,16 @@ function parseFrontmatter(content: string): FrontmatterResult | null {
   }
 }
 
+function extractLocalScriptPath(command: string): string | null {
+  const match = command.trim().match(LOCAL_SCRIPT_CMD_RE);
+  if (!match) return null;
+  const candidate = match[1] ?? match[2] ?? match[3];
+  if (!candidate || !SCRIPT_EXT_RE.test(candidate)) return null;
+  return candidate;
+}
+
 function validateHookHandlers(
+  root: string,
   check: string,
   hookName: string,
   event: string,
@@ -184,6 +188,20 @@ function validateHookHandlers(
     }
     if (typeof h.command !== "string" || h.command.trim().length === 0) {
       findings.push(finding(check, "hooks.json", `${hookName}.${event}[${i}].command must be a non-empty string`));
+    } else {
+      const scriptPath = extractLocalScriptPath(h.command);
+      if (scriptPath !== null) {
+        findings.push(
+          ...validateRelativeAsset(
+            root,
+            check,
+            "hooks.json",
+            scriptPath,
+            SCRIPT_EXT_RE,
+            `${hookName}.${event}[${i}].command script`,
+          ).findings,
+        );
+      }
     }
     if (h.timeout !== undefined && (typeof h.timeout !== "number" || !Number.isInteger(h.timeout) || h.timeout <= 0)) {
       findings.push(finding(check, "hooks.json", `${hookName}.${event}[${i}].timeout must be a positive integer`));
@@ -222,11 +240,14 @@ function checkManifest(root: string): Finding[] {
   if (typeof data.description !== "string" || data.description.trim().length === 0) {
     out.push(finding("manifest", "plugin.json", "description must be a non-empty string"));
   }
-  if (data.displayName !== undefined && (typeof data.displayName !== "string" || data.displayName.trim().length === 0)) {
+  if (
+    data.displayName !== undefined &&
+    (typeof data.displayName !== "string" || data.displayName.trim().length === 0)
+  ) {
     out.push(finding("manifest", "plugin.json", "displayName must be a non-empty string"));
   }
-  if (data.version !== undefined && typeof data.version !== "string") {
-    out.push(finding("manifest", "plugin.json", "version must be a string"));
+  if (data.version !== undefined && (typeof data.version !== "string" || !SEMVER.test(data.version))) {
+    out.push(finding("manifest", "plugin.json", "version must be a valid semver string (e.g. 0.1.0)"));
   }
   if (data.disabled !== undefined && typeof data.disabled !== "boolean") {
     out.push(finding("manifest", "plugin.json", "disabled must be a boolean"));
@@ -264,17 +285,26 @@ function checkManifest(root: string): Finding[] {
     }
   }
   if (data.logo !== undefined) {
+    const isSvg = typeof data.logo === "string" && /\.svg$/i.test(data.logo);
     out.push(
-      ...validateRelativeAsset(root, "manifest", "plugin.json", data.logo, /\.(png|svg|jpe?g|webp)$/i, "logo").findings,
+      ...validateRelativeAsset(
+        root,
+        "manifest",
+        "plugin.json",
+        data.logo,
+        /\.(png|svg|jpe?g|webp)$/i,
+        "logo",
+        isSvg ? MAX_SVG_BYTES : MAX_RASTER_BYTES,
+      ).findings,
     );
   }
   if (data.suggestedPrompts !== undefined) {
     if (
       !Array.isArray(data.suggestedPrompts) ||
       data.suggestedPrompts.length > 3 ||
-      data.suggestedPrompts.some((p) => typeof p !== "string")
+      data.suggestedPrompts.some((p) => typeof p !== "string" || p.trim().length === 0)
     ) {
-      out.push(finding("manifest", "plugin.json", "suggestedPrompts must be an array of at most 3 strings"));
+      out.push(finding("manifest", "plugin.json", "suggestedPrompts must be an array of at most 3 non-empty strings"));
     }
   }
 
@@ -294,7 +324,10 @@ function checkHooks(root: string): Finding[] {
   try {
     data = readJson(hooksPath);
   } catch (err) {
-    return [...out, finding("hooks", "hooks.json", `Invalid JSON: ${err instanceof Error ? err.message : String(err)}`)];
+    return [
+      ...out,
+      finding("hooks", "hooks.json", `Invalid JSON: ${err instanceof Error ? err.message : String(err)}`),
+    ];
   }
 
   if (!isRecord(data)) {
@@ -314,7 +347,7 @@ function checkHooks(root: string): Finding[] {
         continue;
       }
       if (HOOK_EVENTS_FLAT.has(event)) {
-        out.push(...validateHookHandlers("hooks", hookName, event, value));
+        out.push(...validateHookHandlers(root, "hooks", hookName, event, value));
       } else if (HOOK_EVENTS_GROUPED.has(event)) {
         if (!Array.isArray(value)) {
           out.push(finding("hooks", "hooks.json", `${hookName}.${event} must be an array of matcher groups`));
@@ -329,7 +362,7 @@ function checkHooks(root: string): Finding[] {
           if (group.matcher !== undefined && typeof group.matcher !== "string") {
             out.push(finding("hooks", "hooks.json", `${hookName}.${event}[${i}].matcher must be a string`));
           }
-          out.push(...validateHookHandlers("hooks", hookName, `${event}[${i}].hooks`, group.hooks));
+          out.push(...validateHookHandlers(root, "hooks", hookName, `${event}[${i}].hooks`, group.hooks));
         }
       } else {
         out.push(finding("hooks", "hooks.json", `${hookName} has unknown event: ${event}`));
@@ -407,6 +440,9 @@ function checkSkills(root: string): Finding[] {
   const seenNames = new Set<string>();
   for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
+    if (!KEBAB_CASE.test(entry.name)) {
+      out.push(finding("skills", `skills/${entry.name}`, "Folder name must be lowercase kebab-case"));
+    }
     const rel = `skills/${entry.name}/SKILL.md`;
     const skillMd = join(skillsDir, entry.name, "SKILL.md");
     if (!existsSync(skillMd)) {
@@ -425,10 +461,15 @@ function checkSkills(root: string): Finding[] {
     const { name, description } = fm.data;
     if (typeof name !== "string" || !KEBAB_CASE.test(name)) {
       out.push(finding("skills", rel, "Frontmatter name must be lowercase kebab-case"));
-    } else if (seenNames.has(name)) {
-      out.push(finding("skills", rel, `Duplicate skill name: ${name}`));
     } else {
-      seenNames.add(name);
+      if (name !== entry.name) {
+        out.push(finding("skills", rel, `Frontmatter name "${name}" must match folder name "${entry.name}"`));
+      }
+      if (seenNames.has(name)) {
+        out.push(finding("skills", rel, `Duplicate skill name: ${name}`));
+      } else {
+        seenNames.add(name);
+      }
     }
     if (typeof description !== "string" || description.trim().length === 0) {
       out.push(finding("skills", rel, "Frontmatter description must be non-empty"));
@@ -456,7 +497,9 @@ function checkThemes(root: string): Finding[] {
   const themesDir = join(root, "themes");
   if (!existsSync(themesDir)) return [];
 
-  const files = readdirSync(themesDir).filter((f) => f.endsWith(".json")).sort();
+  const files = readdirSync(themesDir)
+    .filter((f) => f.endsWith(".json"))
+    .toSorted();
   const out: Finding[] = [];
   if (files.length > MAX_THEMES) {
     out.push(finding("themes", "themes/", `Exceeds max ${MAX_THEMES} theme files (${files.length})`));
@@ -538,7 +581,9 @@ function checkThemes(root: string): Finding[] {
           if (isSvg && asset.resolvedPath) {
             const svg = readFileSync(asset.resolvedPath, "utf8");
             if (!svg.includes("<svg") || !svg.includes('xmlns="http://www.w3.org/2000/svg"')) {
-              out.push(finding("themes", rel, `wallpapers.${surface}.src SVG must declare xmlns="http://www.w3.org/2000/svg"`));
+              out.push(
+                finding("themes", rel, `wallpapers.${surface}.src SVG must declare xmlns="http://www.w3.org/2000/svg"`),
+              );
             }
             if (/<!DOCTYPE/i.test(svg)) {
               out.push(finding("themes", rel, `wallpapers.${surface}.src SVG must not contain a DOCTYPE declaration`));

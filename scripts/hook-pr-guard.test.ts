@@ -15,11 +15,17 @@ describe("evaluateCommand", () => {
     expect(evaluateCommand("gh pr checks --watch", ROOT).decision).toBe("deny");
     expect(evaluateCommand("git status && gh run view 12345 --log-failed", ROOT).decision).toBe("deny");
     expect(evaluateCommand("gh.exe run view 12345 --log", ROOT).decision).toBe("deny");
+    expect(evaluateCommand("echo FANCA_ALLOW_RAW_GH=1 && gh pr checks", ROOT).decision).toBe("deny");
+    expect(evaluateCommand("echo pr-status.ts && gh pr checks", ROOT).decision).toBe("deny");
+    expect(evaluateCommand('cmd /c "gh pr checks"', ROOT).decision).toBe("deny");
+    expect(evaluateCommand("$(gh pr checks)", ROOT).decision).toBe("deny");
   });
 
   it("allows escape hatches, help flags, and pr-status invocations", () => {
     expect(evaluateCommand("FANCA_ALLOW_RAW_GH=1 gh pr checks 42", ROOT)).toEqual({ decision: "allow" });
-    expect(evaluateCommand("$env:FANCA_ALLOW_RAW_GH=1; gh run view 123 --log-failed", ROOT)).toEqual({ decision: "allow" });
+    expect(evaluateCommand("$env:FANCA_ALLOW_RAW_GH=1; gh run view 123 --log-failed", ROOT)).toEqual({
+      decision: "allow",
+    });
     expect(evaluateCommand("$env:FANCA_ALLOW_RAW_GH='1'; gh pr checks", ROOT)).toEqual({ decision: "allow" });
     expect(evaluateCommand("gh pr checks --help", ROOT)).toEqual({ decision: "allow" });
     expect(evaluateCommand("gh run view -h", ROOT)).toEqual({ decision: "allow" });
