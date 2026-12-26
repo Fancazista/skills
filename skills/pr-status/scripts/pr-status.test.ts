@@ -5,6 +5,8 @@ import {
   formatHuman,
   HELP_TEXT,
   parseArgs,
+  parsePrChecksJson,
+  parsePrViewJson,
   parseRunId,
   summarizeChecks,
   type CheckSummary,
@@ -186,5 +188,35 @@ describe("formatHuman and formatError", () => {
     const err = { error: "boom", code: "usage" as const, hint: "Use --pr 42" };
     expect(formatError(err, false)).toBe("Error: boom\n  Use --pr 42");
     expect(JSON.parse(formatError(err, true))).toEqual(err);
+  });
+});
+
+describe("boundary JSON parsers", () => {
+  it("validates gh pr view JSON payloads", () => {
+    const valid = JSON.stringify({
+      number: 42,
+      title: "feat: harden checks",
+      state: "OPEN",
+      mergeStateStatus: "CLEAN",
+      mergeable: "MERGEABLE",
+      headRefName: "feat/checks",
+      baseRefName: "main",
+      url: "https://github.com/Fancazista/skills/pull/42",
+    });
+    expect(parsePrViewJson(valid).ok).toBe(true);
+    expect(parsePrViewJson("not json").ok).toBe(false);
+    expect(parsePrViewJson(JSON.stringify({ title: "missing number" })).ok).toBe(false);
+    expect(parsePrViewJson("[]").ok).toBe(false);
+  });
+
+  it("validates gh pr checks JSON payloads", () => {
+    const valid = JSON.stringify([
+      { name: "validate", state: "SUCCESS", bucket: "pass", workflow: "CI", link: "https://example.com/1" },
+      { name: "lint", state: "SUCCESS", bucket: "pass", workflow: null, link: null },
+    ]);
+    expect(parsePrChecksJson(valid).ok).toBe(true);
+    expect(parsePrChecksJson("{}").ok).toBe(false);
+    expect(parsePrChecksJson(JSON.stringify([{ name: "missing-bucket" }])).ok).toBe(false);
+    expect(parsePrChecksJson("not json").ok).toBe(false);
   });
 });

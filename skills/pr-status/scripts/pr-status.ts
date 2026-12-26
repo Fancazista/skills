@@ -60,6 +60,10 @@ export type ParseResult =
   | { ok: true; kind: "run"; options: CliOptions }
   | { ok: false; code: "usage"; message: string; hint: string; json: boolean };
 
+export type PrViewPayload = Omit<PrStatusSummary, "durationSec" | "checks" | "failedRunLogs">;
+
+export type JsonParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
+
 type GhResult = {
   status: number;
   stdout: string;
@@ -301,7 +305,7 @@ export function extractFailureWindow(text: string, maxLines: number): string {
       keep.add(j);
     }
   }
-  const sorted = [...keep].sort((a, b) => a - b);
+  const sorted = [...keep].toSorted((a, b) => a - b);
   const selected = sorted.length > maxLines ? sorted.slice(-maxLines) : sorted;
   const out: string[] = [];
   let prev = -2;
@@ -374,10 +378,89 @@ function ghErrorHint(res: GhResult): string {
   return `Verify repo/PR and auth: gh auth status && ${USAGE_EXAMPLE}`;
 }
 
-function fetchStatus(
-  opts: CliOptions,
-  startedAtMs: number,
-): { summary: PrStatusSummary; exitCode: number } {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parsePrViewJson(raw: string): JsonParseResult<PrViewPayload> {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+  if (!isRecord(data)) {
+    return { ok: false, error: "Expected JSON object from gh pr view." };
+  }
+  if (typeof data.number !== "number" || !Number.isInteger(data.number)) {
+    return { ok: false, error: "Expected integer field 'number' from gh pr view." };
+  }
+  const stringFields = [
+    "title",
+    "state",
+    "mergeStateStatus",
+    "mergeable",
+    "headRefName",
+    "baseRefName",
+    "url",
+  ] as const;
+  for (const field of stringFields) {
+    if (typeof data[field] !== "string") {
+      return { ok: false, error: `Expected string field '${field}' from gh pr view.` };
+    }
+  }
+  return {
+    ok: true,
+    value: {
+      number: data.number,
+      title: data.title as string,
+      state: data.state as string,
+      mergeStateStatus: data.mergeStateStatus as string,
+      mergeable: data.mergeable as string,
+      headRefName: data.headRefName as string,
+      baseRefName: data.baseRefName as string,
+      url: data.url as string,
+    },
+  };
+}
+
+export function parsePrChecksJson(raw: string): JsonParseResult<CheckSummary[]> {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+  if (!Array.isArray(data)) {
+    return { ok: false, error: "Expected JSON array from gh pr checks." };
+  }
+  const out: CheckSummary[] = [];
+  for (let i = 0; i < data.length; i++) {
+    const item = data[i];
+    if (!isRecord(item)) {
+      return { ok: false, error: `Expected check object at index ${i}.` };
+    }
+    if (typeof item.name !== "string" || typeof item.state !== "string" || typeof item.bucket !== "string") {
+      return { ok: false, error: `Expected string fields name/state/bucket at check index ${i}.` };
+    }
+    if (item.workflow !== null && item.workflow !== undefined && typeof item.workflow !== "string") {
+      return { ok: false, error: `Expected string or null field 'workflow' at check index ${i}.` };
+    }
+    if (item.link !== null && item.link !== undefined && typeof item.link !== "string") {
+      return { ok: false, error: `Expected string or null field 'link' at check index ${i}.` };
+    }
+    out.push({
+      name: item.name,
+      state: item.state,
+      bucket: item.bucket,
+      workflow: typeof item.workflow === "string" ? item.workflow : null,
+      link: typeof item.link === "string" ? item.link : null,
+    });
+  }
+  return { ok: true, value: out };
+}
+
+function fetchStatus(opts: CliOptions, startedAtMs: number): { summary: PrStatusSummary; exitCode: number } {
   const repoArgs = opts.repo ? ["-R", opts.repo] : [];
   const viewArgs = [
     "pr",
@@ -399,45 +482,37 @@ function fetchStatus(
     );
   }
 
-  let pr: Omit<PrStatusSummary, "durationSec" | "checks" | "failedRunLogs">;
-  try {
-    pr = JSON.parse(viewRes.stdout) as Omit<PrStatusSummary, "durationSec" | "checks" | "failedRunLogs">;
-  } catch (err) {
+  const prParsed = parsePrViewJson(viewRes.stdout);
+  if (!prParsed.ok) {
     fail(
       {
-        error: `Failed to parse gh pr view JSON: ${err instanceof Error ? err.message : String(err)}`,
+        error: `Failed to parse gh pr view JSON: ${prParsed.error}`,
         code: "parse",
         hint: `Re-run with: gh pr view${opts.pr ? ` ${opts.pr}` : ""}${opts.repo ? ` -R ${opts.repo}` : ""} --json number,url`,
       },
       opts.json,
     );
   }
+  const pr = prParsed.value;
 
-  const checksArgs = [
-    "pr",
-    "checks",
-    String(pr.number),
-    ...repoArgs,
-    "--json",
-    "name,state,bucket,workflow,link",
-  ];
+  const checksArgs = ["pr", "checks", String(pr.number), ...repoArgs, "--json", "name,state,bucket,workflow,link"];
   const checksRes = runGh(checksArgs);
   // gh pr checks exits 0 (pass), 1 (fail), 8 (pending) while still returning valid JSON.
   let rawChecks: CheckSummary[] = [];
   const trimmedChecks = checksRes.stdout.trim();
   if (trimmedChecks.startsWith("[")) {
-    try {
-      rawChecks = JSON.parse(trimmedChecks) as CheckSummary[];
-    } catch (err) {
+    const checksParsed = parsePrChecksJson(trimmedChecks);
+    if (!checksParsed.ok) {
       fail(
         {
-          error: `Failed to parse gh pr checks JSON: ${err instanceof Error ? err.message : String(err)}`,
+          error: `Failed to parse gh pr checks JSON: ${checksParsed.error}`,
           code: "parse",
           hint: `Re-run with: gh pr checks ${pr.number}${opts.repo ? ` -R ${opts.repo}` : ""}`,
         },
         opts.json,
       );
     }
+    rawChecks = checksParsed.value;
   } else if (checksRes.status !== 0 && !checksRes.stderr.toLowerCase().includes("no checks reported")) {
     fail(
       {
@@ -465,9 +540,7 @@ function fetchStatus(
     failedRunLogs.push({ runId, job, tail: extractFailureWindow(body.trim() || "(empty log)", opts.logTail) });
   }
 
-  const items = opts.allChecks
-    ? rawChecks
-    : rawChecks.filter((c) => c.bucket !== "pass" && c.bucket !== "skipping");
+  const items = opts.allChecks ? rawChecks : rawChecks.filter((c) => c.bucket !== "pass" && c.bucket !== "skipping");
 
   const durationSec = Math.max(0, Math.round((Date.now() - startedAtMs) / 1000));
   const summary: PrStatusSummary = {
@@ -500,13 +573,17 @@ async function main(): Promise<void> {
     const remainingMs = deadlineMs - Date.now();
     if (remainingMs <= 0) {
       if (!opts.json) {
-        console.error(`Watch timeout reached after ${opts.timeoutSec}s with ${result.summary.checks.pending} check(s) still pending.`);
+        console.error(
+          `Watch timeout reached after ${opts.timeoutSec}s with ${result.summary.checks.pending} check(s) still pending.`,
+        );
       }
       break;
     }
     const sleepMs = Math.min(opts.intervalSec * 1000, remainingMs);
     if (!opts.json) {
-      console.error(`Pending: ${result.summary.checks.pending}/${result.summary.checks.total} checks. Sleeping ${Math.round(sleepMs / 1000)}s...`);
+      console.error(
+        `Pending: ${result.summary.checks.pending}/${result.summary.checks.total} checks. Sleeping ${Math.round(sleepMs / 1000)}s...`,
+      );
     }
     await Bun.sleep(sleepMs);
     result = fetchStatus({ ...opts, pr: String(result.summary.number) }, startedAtMs);
