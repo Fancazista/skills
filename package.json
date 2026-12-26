@@ -1,5 +1,21 @@
 {
+  "name": "fanca",
+  "version": "0.1.0",
+  "description": "Personal Google Antigravity plugin with skills, agents, rules, hooks, MCP servers, CLIs, and themes.",
   "private": true,
+  "license": "MIT",
+  "author": {
+    "name": "Samuele Lucariello",
+    "url": "https://samuele.lol"
+  },
+  "homepage": "https://github.com/Fancazista/skills",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Fancazista/skills.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Fancazista/skills/issues"
+  },
   "scripts": {
     "validate": "bun run scripts/validate.ts",
     "typecheck": "tsc --noEmit",
