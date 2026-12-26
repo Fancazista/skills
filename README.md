@@ -38,10 +38,11 @@ This plugin targets Google Antigravity. Support for other editors and coding too
 
 ## Validation
 
-Run the validation script with Bun.
+Install dev dependencies and run the full check suite (typecheck, lint, format check, plugin validator, and tests).
 
 ```sh
-bun run scripts/validate.ts
+bun install --frozen-lockfile
+bun run check
 ```
 
 ## Contributing
