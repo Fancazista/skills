@@ -474,6 +474,10 @@ function checkSkills(root: string): Finding[] {
     if (typeof description !== "string" || description.trim().length === 0) {
       out.push(finding("skills", rel, "Frontmatter description must be non-empty"));
     }
+    const disableModelInvocation = fm.data["disable-model-invocation"];
+    if (disableModelInvocation !== undefined && typeof disableModelInvocation !== "boolean") {
+      out.push(finding("skills", rel, "Frontmatter disable-model-invocation must be a boolean"));
+    }
   }
   return out;
 }
