@@ -11,5 +11,6 @@
     "noFallthroughCasesInSwitch": true,
     "isolatedModules": true
   },
-  "include": ["scripts/**/*.ts", "skills/**/*.ts"]
+  "include": ["scripts/**/*.ts", "skills/**/*.ts"],
+  "exclude": ["skills/*/templates"]
 }

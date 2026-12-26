@@ -1,0 +1,12 @@
+{
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "env": {
+    "bun": true
+  },
+  "rules": {
+    "no-unused-vars": "error"
+  }
+}

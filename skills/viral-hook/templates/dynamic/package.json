@@ -1,0 +1,33 @@
+{
+  "name": "viral-hook-dynamic",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "extract": "bun scripts/cli.mjs extract run",
+    "brand": "bun scripts/cli.mjs extract run",
+    "studio": "remotion studio src/index.tsx",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src scripts",
+    "fmt:check": "oxfmt --check src scripts",
+    "check:icons": "bun -e \"import { icons } from 'lucide-react'; import b from './src/brand.json'; const names = [...b.icons, ...b.rows.map((r) => r.icon)].filter((n) => !n.includes('.')); const bad = names.filter((n) => !(n in icons)); if (bad.length) { console.error('Invalid lucide-react icons:', bad); process.exit(1); } console.log('Icons OK:', names.length);\"",
+    "render": "remotion render src/index.tsx DynamicVideo out/video.mp4 --crf=15 --log=error",
+    "sheet": "bun scripts/cli.mjs sheet build --video out/video.mp4 --timeline src/timeline.json --out out/sheet.png",
+    "verify": "bun run typecheck && bun run lint && bun run fmt:check && bun run check:icons && bun run render && bun run sheet"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "@remotion/renderer": "4.0.549",
+    "lucide-react": "0.544.0",
+    "playwright-core": "1.55.0",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.12",
+    "@types/react-dom": "19.1.9",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
+    "typescript": "5.9.2"
+  }
+}
