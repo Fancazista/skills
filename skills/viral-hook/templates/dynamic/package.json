@@ -15,7 +15,7 @@
     "verify": "bun run typecheck && bun run lint && bun run fmt:check && bun run check:icons && bun run render && bun run sheet"
   },
   "dependencies": {
-    "@remotion/cli": "4.0.549",
+    "@remotion/cli": "4.0.551",
     "@remotion/renderer": "4.0.549",
     "lucide-react": "0.544.0",
     "playwright-core": "1.55.0",
