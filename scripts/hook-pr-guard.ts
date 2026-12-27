@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { MISSING_GH_HINT } from "../skills/pr-status/scripts/pr-status";
 import {
   ALLOW,
   binPattern,
@@ -36,13 +37,31 @@ const HELP_FLAG_RE = /(?:^|\s)(?:--help|-h)(?:$|\s)/;
 const isAllowEnv = (text: string): boolean =>
   LEADING_PS_ALLOW_ENV_RE.test(text) || LEADING_POSIX_ALLOW_ENV_RE.test(text);
 
-function buildDenyReason(pluginRoot: string): string {
+type GhViolation = "pr checks" | "run view --log";
+
+function isGhAvailable(): boolean {
+  return Bun.which("gh") !== null;
+}
+
+function buildDenyReason(pluginRoot: string, violation: GhViolation, ghAvailable: boolean): string {
   const scriptPath = `${toPosixPath(pluginRoot).replace(/\/+$/, "")}/skills/pr-status/scripts/pr-status.ts`;
-  return [
-    "Use fanca's pr-status CLI instead of raw `gh pr checks` or `gh run view --log`:",
-    `  bun "${scriptPath}" [--pr <n>] [--repo <owner/name>] [--watch] [--json]`,
+  const lines =
+    violation === "run view --log"
+      ? [
+          "Use fanca's pr-status CLI instead of raw `gh run view --log`:",
+          `  bun "${scriptPath}" [--pr <n>] [--repo <owner/name>] [--log-tail <n>] [--json]`,
+        ]
+      : [
+          "Use fanca's pr-status CLI instead of raw `gh pr checks`:",
+          `  bun "${scriptPath}" [--pr <n>] [--repo <owner/name>] [--watch] [--all-checks] [--json]`,
+        ];
+  lines.push(
     "To run raw gh, prefix the command with FANCA_ALLOW_RAW_GH=1, or $env:FANCA_ALLOW_RAW_GH=1; in PowerShell.",
-  ].join("\n");
+  );
+  if (!ghAvailable) {
+    lines.push(MISSING_GH_HINT);
+  }
+  return lines.join("\n");
 }
 
 export function parseSegments(commandLine: string): CommandSegment[] {
@@ -64,7 +83,11 @@ export function parseSegments(commandLine: string): CommandSegment[] {
   });
 }
 
-export function evaluateCommand(commandLine: string, pluginRoot: string): HookDecision {
+export function evaluateCommand(
+  commandLine: string,
+  pluginRoot: string,
+  ghAvailable: boolean = isGhAvailable(),
+): HookDecision {
   if (!commandLine || commandLine.trim().length === 0) return ALLOW;
 
   let allowFromPrevious = false;
@@ -74,7 +97,7 @@ export function evaluateCommand(commandLine: string, pluginRoot: string): HookDe
       continue;
     }
     if (seg.ghViolation !== null && !seg.setsAllowEnv && !allowFromPrevious) {
-      return { decision: "deny", reason: buildDenyReason(pluginRoot) };
+      return { decision: "deny", reason: buildDenyReason(pluginRoot, seg.ghViolation, ghAvailable) };
     }
   }
   return ALLOW;

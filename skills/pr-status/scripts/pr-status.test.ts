@@ -1,10 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import {
+  checkDeps,
   extractFailureWindow,
   formatError,
   formatHuman,
   HELP_TEXT,
   interpretChecksResult,
+  MISSING_GH_HINT,
   parseArgs,
   parsePrChecksJson,
   parsePrViewJson,
@@ -65,10 +67,33 @@ describe("parseArgs", () => {
     });
   });
 
-  it("supports --help and -h", () => {
+  it("supports --help, -h, and --check-deps", () => {
     expect(parseArgs(["--help"])).toEqual({ ok: true, kind: "help" });
     expect(parseArgs(["-h"])).toEqual({ ok: true, kind: "help" });
+    expect(parseArgs(["--check-deps"])).toEqual({ ok: true, kind: "check-deps", json: false });
+    expect(parseArgs(["--check-deps", "--json"])).toEqual({ ok: true, kind: "check-deps", json: true });
     expect(HELP_TEXT).toContain("Examples:");
+    expect(HELP_TEXT).toContain("--check-deps");
+  });
+
+  it("reports gh availability and install hints via checkDeps", () => {
+    expect(checkDeps(false, true)).toEqual({ exitCode: 0, stream: "stdout", output: "gh: ok" });
+    expect(checkDeps(true, true)).toEqual({ exitCode: 0, stream: "stdout", output: '{"ok":true,"gh":true}' });
+
+    const missingHuman = checkDeps(false, false);
+    expect(missingHuman.exitCode).toBe(2);
+    expect(missingHuman.stream).toBe("stderr");
+    expect(missingHuman.output).toContain("GitHub.cli");
+    expect(missingHuman.output).toContain("gh auth login");
+
+    const missingJson = checkDeps(true, false);
+    expect(missingJson.exitCode).toBe(2);
+    expect(missingJson.stream).toBe("stderr");
+    expect(JSON.parse(missingJson.output)).toEqual({
+      error: "gh CLI not found on PATH.",
+      code: "missing_dep",
+      hint: MISSING_GH_HINT,
+    });
   });
 
   it("rejects duplicate PR targets", () => {
