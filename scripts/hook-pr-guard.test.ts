@@ -17,6 +17,30 @@ function runHook(stdin: string, envOverrides: Record<string, string> = {}): { ex
 }
 
 describe("evaluateCommand", () => {
+  it("splits deny reasons by violation and appends gh install hints when gh is missing", () => {
+    const checks = evaluateCommand("gh pr checks 42", ROOT, true);
+    expect(checks.decision).toBe("deny");
+    if (checks.decision === "deny") {
+      expect(checks.reason).toContain(`${ROOT}/skills/pr-status/scripts/pr-status.ts`);
+      expect(checks.reason).toContain("--all-checks");
+      expect(checks.reason).not.toContain("GitHub.cli");
+    }
+
+    const checksMissing = evaluateCommand("gh pr checks 42", ROOT, false);
+    expect(checksMissing.decision).toBe("deny");
+    if (checksMissing.decision === "deny") {
+      expect(checksMissing.reason).toContain("GitHub.cli");
+      expect(checksMissing.reason).toContain("gh auth login");
+    }
+
+    const logs = evaluateCommand("gh run view 12345 --log-failed", ROOT, true);
+    expect(logs.decision).toBe("deny");
+    if (logs.decision === "deny") {
+      expect(logs.reason).toContain(`${ROOT}/skills/pr-status/scripts/pr-status.ts`);
+      expect(logs.reason).toContain("--log-tail");
+    }
+  });
+
   it("denies raw gh pr checks and gh run view --log commands", () => {
     const checks = evaluateCommand("gh pr checks 42", ROOT);
     expect(checks.decision).toBe("deny");

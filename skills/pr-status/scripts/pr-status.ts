@@ -47,7 +47,7 @@ export type CliOptions = {
   json: boolean;
 };
 
-export type CliErrorCode = "usage" | "gh" | "parse";
+export type CliErrorCode = "usage" | "missing_dep" | "gh" | "parse";
 
 export type CliError = {
   error: string;
@@ -57,6 +57,7 @@ export type CliError = {
 
 export type ParseResult =
   | { ok: true; kind: "help" }
+  | { ok: true; kind: "check-deps"; json: boolean }
   | { ok: true; kind: "run"; options: CliOptions }
   | { ok: false; code: "usage"; message: string; hint: string; json: boolean };
 
@@ -80,11 +81,20 @@ const DEFAULT_TIMEOUT_SEC = 900;
 const DEFAULT_LOG_TAIL = 40;
 const USAGE_EXAMPLE = "bun skills/pr-status/scripts/pr-status.ts --pr 42 --repo owner/name";
 
+export const MISSING_GH_HINT = [
+  "Install GitHub CLI (gh), then run: bun skills/pr-status/scripts/pr-status.ts --check-deps",
+  "  Windows: winget install --exact --id GitHub.cli",
+  "  macOS:   brew install gh",
+  "  Linux:   sudo apt install gh",
+  "Then authenticate: gh auth login",
+].join("\n");
+
 export const HELP_TEXT = `pr-status - compact GitHub PR and CI summary with failing log tails only
 
 Usage:
   bun skills/pr-status/scripts/pr-status.ts [--pr <number>] [options]
   bun skills/pr-status/scripts/pr-status.ts [pr-number] [options]
+  bun skills/pr-status/scripts/pr-status.ts --check-deps [--json]
 
 Options:
   --pr <number>         Target PR number (default: current branch PR via gh)
@@ -95,9 +105,11 @@ Options:
   --log-tail <n>        Max lines kept per failing run log, 5..400 (default: ${DEFAULT_LOG_TAIL})
   --all-checks          Include passing and skipped checks in output
   --json                Emit machine-readable JSON (errors go to stderr as JSON)
+  --check-deps          Verify gh is available on PATH and exit
   --help, -h            Show this help text
 
 Examples:
+  bun skills/pr-status/scripts/pr-status.ts --check-deps
   bun skills/pr-status/scripts/pr-status.ts
   bun skills/pr-status/scripts/pr-status.ts --pr 42
   bun skills/pr-status/scripts/pr-status.ts --pr 42 --repo owner/name --json
@@ -105,9 +117,9 @@ Examples:
   bun skills/pr-status/scripts/pr-status.ts --pr 42 --all-checks --log-tail 80
 
 Exit codes:
-  0  PR checks all passing (or --help)
+  0  PR checks all passing (or --help / --check-deps)
   1  One or more checks failed or canceled
-  2  Usage, parse, or gh error
+  2  Usage, missing dependency, parse, or gh error
   8  One or more checks still pending (non-watch or --timeout reached)
 `;
 
@@ -155,6 +167,12 @@ function parseBoundedInt(
 
 export function parseArgs(argv: string[]): ParseResult {
   const json = argv.includes("--json");
+  if (argv.includes("--help") || argv.includes("-h")) {
+    return { ok: true, kind: "help" };
+  }
+  if (argv.includes("--check-deps")) {
+    return { ok: true, kind: "check-deps", json };
+  }
   let pr: string | undefined;
   let repo: string | undefined;
   let watch = false;
@@ -166,9 +184,6 @@ export function parseArgs(argv: string[]): ParseResult {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     switch (arg) {
-      case "--help":
-      case "-h":
-        return { ok: true, kind: "help" };
       case "--json":
         break;
       case "--watch":
@@ -368,9 +383,32 @@ function runGh(args: string[]): GhResult {
   }
 }
 
+export function checkDeps(
+  json: boolean,
+  ghAvailable: boolean = Bun.which("gh") !== null,
+): { exitCode: 0 | 2; stream: "stdout" | "stderr"; output: string } {
+  if (ghAvailable) {
+    return {
+      exitCode: 0,
+      stream: "stdout",
+      output: json ? JSON.stringify({ ok: true, gh: true }) : "gh: ok",
+    };
+  }
+  const err: CliError = {
+    error: "gh CLI not found on PATH.",
+    code: "missing_dep",
+    hint: MISSING_GH_HINT,
+  };
+  return {
+    exitCode: 2,
+    stream: "stderr",
+    output: formatError(err, json),
+  };
+}
+
 function ghErrorHint(res: GhResult): string {
   if (res.missingBinary) {
-    return "Install GitHub CLI (https://cli.github.com/) and run: gh auth login";
+    return MISSING_GH_HINT;
   }
   const combined = `${res.stderr}\n${res.stdout}`.toLowerCase();
   if (combined.includes("auth") || combined.includes("gh auth login")) {
@@ -496,7 +534,7 @@ function fetchStatus(opts: CliOptions, startedAtMs: number): { summary: PrStatus
     fail(
       {
         error: `gh pr view failed: ${viewRes.stderr.trim() || viewRes.stdout.trim()}`,
-        code: "gh",
+        code: viewRes.missingBinary ? "missing_dep" : "gh",
         hint: ghErrorHint(viewRes),
       },
       opts.json,
@@ -580,6 +618,12 @@ async function main(): Promise<void> {
   if (parsed.kind === "help") {
     process.stdout.write(HELP_TEXT);
     process.exit(0);
+  }
+  if (parsed.kind === "check-deps") {
+    const dep = checkDeps(parsed.json);
+    const stream = dep.stream === "stdout" ? process.stdout : process.stderr;
+    stream.write(`${dep.output}\n`);
+    process.exit(dep.exitCode);
   }
 
   const opts = parsed.options;

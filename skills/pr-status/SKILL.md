@@ -14,13 +14,18 @@ Use [pr-status.ts](./scripts/pr-status.ts) as the default non-interactive CLI fo
 ## Prerequisites
 
 - `bun` on `PATH`
-- Authenticated `gh` CLI (`gh auth login`)
+- Authenticated `gh` CLI (`gh auth login`). Run `bun ./scripts/pr-status.ts --check-deps` to verify `gh` or print install commands.
+
+## Scope
+
+`pr-status.ts` reports PR metadata, CI check counts including PRs with 0 checks, `0`/`1`/`8`/`2` exit codes, and stripped failing Actions log tails. It does not gate merges on conflicts, drafts, `CHANGES_REQUESTED`, unresolved review threads, or stacked PR queues.
 
 ## Usage
 
 Run from any directory (adjust the path if running from outside this skill folder):
 
 ```sh
+bun ./scripts/pr-status.ts --check-deps
 bun ./scripts/pr-status.ts
 bun ./scripts/pr-status.ts --pr 42
 bun ./scripts/pr-status.ts --pr 42 --repo owner/name --json
@@ -33,17 +38,18 @@ bun ./scripts/pr-status.ts --help
 
 ## Exit codes
 
-- `0`: all checks passing or `--help`
+- `0`: all checks passing, `--help`, or `--check-deps`
 - `1`: one or more checks failed or canceled
-- `2`: usage, parse, or `gh` error (JSON mode emits `{ error, code, hint }` on stderr)
+- `2`: usage, missing dependency (`missing_dep`), parse, or `gh` error (JSON mode emits `{ error, code, hint }` on stderr)
 - `8`: one or more checks still pending (non-watch or `--timeout` reached)
 
 ## Verification
 
-Verify the CLI is runnable and matches the documented options:
+Verify the CLI and `gh` dependency:
 
 ```sh
 bun ./scripts/pr-status.ts --help
+bun ./scripts/pr-status.ts --check-deps
 ```
 
 ## Raw `gh` escape hatch
