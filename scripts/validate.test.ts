@@ -254,6 +254,36 @@ describe("validatePlugin", () => {
     }
   });
 
+  it.skipIf(process.platform !== "win32")(
+    "rejects junctioned theme wallpaper directory escaping the plugin root",
+    () => {
+      const outsideDir = mkdtempSync(join(tmpdir(), "fanca-outside-junc-"));
+      writeFileSync(join(outsideDir, "outside.svg"), '<svg xmlns="http://www.w3.org/2000/svg"></svg>', "utf8");
+      try {
+        withFixture(
+          {
+            "plugin.json": VALID_MANIFEST,
+            "themes/junction.json": JSON.stringify({
+              id: "junction",
+              label: "Fanca Junction",
+              mode: "dark",
+              wallpapers: { home: { src: "assets/escape/outside.svg" } },
+            }),
+          },
+          (dir) => {
+            mkdirSync(join(dir, "assets"), { recursive: true });
+            symlinkSync(outsideDir, join(dir, "assets", "escape"), "junction");
+            const res = validatePlugin(dir);
+            expect(res.ok).toBe(false);
+            expect(res.findings.some((f) => f.message.includes("resolves outside the plugin root"))).toBe(true);
+          },
+        );
+      } finally {
+        rmSync(outsideDir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("rejects skill folder names that are not kebab-case or do not match frontmatter name", () => {
     withFixture(
       {
