@@ -363,4 +363,26 @@ describe("validatePlugin", () => {
       },
     );
   });
+
+  it("rejects skill helper scripts that import from root scripts/", () => {
+    withFixture(
+      {
+        "plugin.json": VALID_MANIFEST,
+        "scripts/shared.ts": "export const x = 1;\n",
+        "skills/bad/SKILL.md": "---\nname: bad\ndescription: Bad skill\n---\nBody",
+        "skills/bad/scripts/run.ts": 'import { x } from "../../../scripts/shared";\nconsole.log(x);\n',
+        "skills/good/SKILL.md": "---\nname: good\ndescription: Good skill\n---\nBody",
+        "skills/good/scripts/local.ts": "export const y = 2;\n",
+        "skills/good/scripts/run.ts": 'import { y } from "./local";\nconsole.log(y);\n',
+      },
+      (dir) => {
+        const res = validatePlugin(dir);
+        expect(res.ok).toBe(false);
+        expect(
+          res.findings.some((f) => f.file === "skills/bad/scripts/run.ts" && f.message.includes("root scripts/")),
+        ).toBe(true);
+        expect(res.findings.some((f) => f.file.startsWith("skills/good/"))).toBe(false);
+      },
+    );
+  });
 });

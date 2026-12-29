@@ -44,18 +44,7 @@ Set `CLI` to `bun <skill-dir>/scripts/viral-hook.ts`. The template wrapper `scri
 
 ### 1. Copy template and install
 
-Copy `skills/viral-hook/templates/hook/` or `skills/viral-hook/templates/dynamic/` into a fresh working folder and install dependencies:
-
-```bash
-bun install
-```
-
-Each template includes its own `package-lock.json`. Four shared files stay identical across both templates: `scripts/cli.mjs`, `src/lib/brand.ts`, `src/lib/motion.ts`, and `src/components/ui.tsx`.
-
-- Root paths are `src/index.tsx`, generated and gitignored `src/brand.json`, `src/timeline.ts` in `hook`, and `src/timeline.json` in `dynamic`.
-- `src/lib/` holds `brand.ts` and `motion.ts`. It also holds `hills.ts` in `hook`, or `types.ts` and `theme.ts` in `dynamic`.
-- `src/components/` holds `ui.tsx`. It also holds `primitives.tsx` in `hook`, or `SceneBackdrop.tsx`, `FramedMedia.tsx`, and `StageCard.tsx` in `dynamic`.
-- `src/scenes/` holds `intro.tsx`, `ambient.tsx`, `devices.tsx`, `ui-scenes.tsx`, and `outro.tsx` in `hook`. In `dynamic`, it holds `TypeCardScene.tsx`, `StatCounterScene.tsx`, `LogoStripScene.tsx`, `MediaShowcaseScene.tsx`, `StepsTimelineScene.tsx`, and `BrandScenes.tsx`.
+Copy `skills/viral-hook/templates/hook/` or `skills/viral-hook/templates/dynamic/` into a fresh working folder and run `bun install`. Shared files across both templates are parity-tested in [cli.test.ts](./scripts/cli.test.ts).
 
 ### 2. Extract full site
 
@@ -105,18 +94,14 @@ bun <skill-dir>/scripts/viral-hook.ts media generate --kind flow-clip --prompt "
 
 ### 6. Plan timeline, prepare audio, and fill `src/brand.json`
 
-Compile the timeline from `spec.json`, with optional `--beats <file>` and `--out <file>` flags. The spec `template` field defaults to `"dynamic"`, or you may set `"hook"`.
-
-Supported shot kinds are `pinned-logo-flash`, `screenshot` with optional `focus?: { x, y, zoom }` and `caption?`, `stitch-screen` with `prompt` and optional `stitchProjectId?`, `frame?`, and `assetPath?`, `nano-banana` with `prompt` and optional `assetPath?`, `flow-clip` with `prompt`, `backend`, and optional `assetPath?`, `type-card` with `text` and optional `subtext?`, `cta` with `text` and optional `subtext?`, `stat-counter` with `value`, `label`, and optional `prefix?`, `suffix?`, `decimals?`, and `subtext?`, `logo-strip` with `assetPaths` and optional `title?` and `caption?`, `media-showcase` with `assetPath` and optional `title?` and `caption?`, and `steps-timeline` with `steps` and optional `title?`. [plan.test.ts](./scripts/plan.test.ts) checks `ShotInput` parity against `templates/dynamic/src/lib/types.ts`.
-
-The compiler emits six warnings: reading-speed for `>= 3` words in `< 0.9s` or `> 4.0 words/s` including `cta.subtext`, hero visual dwell `< 1.8s` for `screenshot` and `media-showcase`, duplicate CTA `pinLogo`, rapid-flash `< 0.15s`, anti-slideshow `< 12` shots on `viral-decel >= 10s`, and resolve-freeze `> 2.5s`.
+Compile the timeline from `spec.json` (template defaults to `"dynamic"`, or `"hook"`). `ShotInput` schema parity is enforced by [plan.test.ts](./scripts/plan.test.ts), and `plan.ts` emits pacing, reading-speed, dwell, and duplicate-logo warnings.
 
 ```bash
 bun <skill-dir>/scripts/viral-hook.ts plan compile --spec spec.json --out src/timeline.json
 bun <skill-dir>/scripts/viral-hook.ts audio prepare --mode sfx --timeline src/timeline.json --out .
 ```
 
-Fill `src/brand.json` from `strings.json` and classified `media/manifest.json`. The keys are `name`, `domain`, `accent`, `palette`, `dark`, `logo`, `phoneLogo`, `fonts`, `headline`, `shout`, `footer`, `intro`, `prompt`, `chips`, `keys`, `words`, `topics`, `ends`, `command`, `rows`, `icons`, `shots`, `screen`, `closeup`, and `sound`. In `hook`, accent turns in `SCENES` are no-ops when `palette` is `null`.
+Fill `src/brand.json` from `strings.json` and classified `media/manifest.json` (`tsc --noEmit` enforces the schema). In `hook`, accent turns in `SCENES` are no-ops when `palette` is `null`.
 
 ### 7. Verify and render
 
@@ -124,25 +109,8 @@ Fill `src/brand.json` from `strings.json` and classified `media/manifest.json`. 
 bun run verify
 ```
 
-The command runs `tsc --noEmit`, which requires a generated `src/brand.json`, `oxlint src scripts`, `oxfmt --check src scripts`, `check:icons` against `lucide-react`, a Remotion render to `out/hook.mp4` for `hook` or `out/video.mp4` for `dynamic`, and `bun run sheet` to `out/sheet.png`.
-
 Probe the rendered MP4 with `ffprobe`. Inspect `out/sheet.png` with `read_file`. Inspect `out/video.mp4` or `out/hook.mp4` with `read_file` for frames, audio, and transcript. Check logo legibility on light, dark, and accent backgrounds, clipped text, clean screenshots, and audio sync. Report the video metadata, chosen logo and accent, used or skipped ecosystem tools, flashing disclosure when applicable, and licensing notes.
 
 ## CLI reference
 
-Run `<command> --help` for full flags, defaults, and examples. Mutating commands accept `--dry-run`, all commands accept `--json`, and errors exit with code `2`.
-
-| Command          | Wrapper           | Purpose                                                                             | Key inputs                                               |
-| ---------------- | ----------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `extract run`    | `bun run extract` | Crawl site or ingest snapshot; write report, strings, media, and `DESIGN.md`        | `[url]` or `--url <url>`, `--from-snapshot` or `--stdin` |
-| `extract status` | None              | Report extraction completeness and asset counts                                     | `--dir <dir>`                                            |
-| `design build`   | None              | Build Google 10-section `DESIGN.md` from `site-report.json`                         | `--report <file>`, optional `--import` or `--export`     |
-| `design lint`    | None              | Lint `DESIGN.md` via `designmd` rules                                               | `--file <DESIGN.md>`                                     |
-| `design export`  | None              | Export tokens as `css-vars`, `css-tailwind`, `json-tailwind`, `tailwind`, or `dtcg` | `--file <DESIGN.md>`, `--format <fmt>`                   |
-| `media list`     | None              | List extracted media items, filtered by `--unclassified` or `--kind`                | `--dir <out-dir>`                                        |
-| `media prompt`   | None              | Emit subagent prompt to classify `media/files/`                                     | `--dir <out-dir>`                                        |
-| `media apply`    | None              | Apply subagent classification JSON to `media/manifest.json`                         | `--dir <out-dir>`, `--input <file>` or `--stdin`         |
-| `media generate` | None              | Secondary paid `gemini-api` path for `nano-banana` stills and `flow-clip` video     | `--kind`, `--prompt`, `--out`, `--allow-paid`, `--spec`  |
-| `plan compile`   | None              | Compile shot spec into Remotion timeline `src/timeline.json`                        | `--spec <file>` or `--stdin`, optional `--beats`         |
-| `audio prepare`  | None              | Prepare audio in `silent`, `sfx`, `user-track`, `tts`, or `lyria-music` mode        | `--mode <mode>`, `--timeline`, `--track`, or `--text`    |
-| `sheet build`    | `bun run sheet`   | Render contact sheet grid from rendered video and timeline                          | `--video`, `--timeline`, `--out`, `--cols`, `--rows`     |
+Run `bun <skill-dir>/scripts/viral-hook.ts --help` or `<resource> <verb> --help` for commands, flags, defaults, and examples. Mutating commands accept `--dry-run`, all commands accept `--json`, and errors exit with code `2`.
