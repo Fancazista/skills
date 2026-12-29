@@ -64,6 +64,8 @@ const MAX_RASTER_BYTES = 4_194_304;
 const OPAQUE_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const KEBAB_CASE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+const IMPORT_SPECIFIER_RE =
+  /(?:\bfrom\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|\bimport\s+["']([^"']+)["']|\brequire\s*\(\s*["']([^"']+)["']\s*\))/g;
 const LOCAL_SCRIPT_CMD_RE = /^(?:bun|node|python3?)\s+(?:run\s+)?(?:"([^"]+)"|'([^']+)'|(\S+))/i;
 const SCRIPT_EXT_RE = /\.(?:ts|js|mjs|cjs|sh|py)$/i;
 
@@ -477,6 +479,34 @@ function checkSkills(root: string): Finding[] {
     const disableModelInvocation = fm.data["disable-model-invocation"];
     if (disableModelInvocation !== undefined && typeof disableModelInvocation !== "boolean") {
       out.push(finding("skills", rel, "Frontmatter disable-model-invocation must be a boolean"));
+    }
+    const skillScriptsDir = join(skillsDir, entry.name, "scripts");
+    const rootScriptsDir = resolve(root, "scripts");
+    if (existsSync(skillScriptsDir)) {
+      for (const scriptEntry of readdirSync(skillScriptsDir, { withFileTypes: true })) {
+        if (!scriptEntry.isFile() || !/\.(?:ts|tsx|js|jsx|mjs|cjs)$/i.test(scriptEntry.name)) continue;
+        const scriptPath = join(skillScriptsDir, scriptEntry.name);
+        const relScript = `skills/${entry.name}/scripts/${scriptEntry.name}`;
+        const source = readFileSync(scriptPath, "utf8");
+        for (const match of source.matchAll(IMPORT_SPECIFIER_RE)) {
+          const spec = match[1] ?? match[2] ?? match[3] ?? match[4];
+          if (!spec || !spec.startsWith(".")) continue;
+          const target = resolve(skillScriptsDir, spec);
+          const relToRootScripts = relative(rootScriptsDir, target);
+          if (
+            relToRootScripts.length === 0 ||
+            (!relToRootScripts.startsWith("..") && !relToRootScripts.startsWith("/"))
+          ) {
+            out.push(
+              finding(
+                "skills",
+                relScript,
+                `Skill helper script must be self-contained and must not import from root scripts/: ${spec}`,
+              ),
+            );
+          }
+        }
+      }
     }
   }
   return out;

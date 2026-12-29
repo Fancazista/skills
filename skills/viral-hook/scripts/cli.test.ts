@@ -785,3 +785,16 @@ describe("audio prepare", () => {
     expect(bad.exitCode).toBe(2);
   });
 });
+
+describe("shared template file parity", () => {
+  const SHARED_FILES = ["scripts/cli.mjs", "src/lib/brand.ts", "src/lib/motion.ts", "src/components/ui.tsx"];
+
+  test("hook and dynamic templates keep shared files byte-identical", () => {
+    const templatesDir = resolve(import.meta.dir, "..", "templates");
+    for (const rel of SHARED_FILES) {
+      const hookContent = readFileSync(join(templatesDir, "hook", rel), "utf8");
+      const dynamicContent = readFileSync(join(templatesDir, "dynamic", rel), "utf8");
+      expect(dynamicContent, `${rel} diverged between templates/hook and templates/dynamic`).toBe(hookContent);
+    }
+  });
+});
