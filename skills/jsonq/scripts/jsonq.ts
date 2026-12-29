@@ -52,6 +52,53 @@ export const MISSING_JQ_HINT = [
   "  Linux:   sudo apt install jq",
 ].join("\n");
 
+type FlagSpec = {
+  readonly flags: readonly string[];
+  readonly value?: string;
+  readonly summary: string;
+};
+
+const FLAG_SPECS: readonly FlagSpec[] = [
+  { flags: ["--path"], value: "<file>", summary: "Input JSON or JSONL file. Also accepted as a positional argument." },
+  { flags: ["--stdin"], summary: "Read JSON or JSONL from stdin" },
+  { flags: ["--keys"], summary: "List object keys or array indices" },
+  { flags: ["--get"], value: "<expr>", summary: "jq expression to evaluate. Alias of --filter." },
+  { flags: ["--filter"], value: "<expr>", summary: "Alias of --get" },
+  {
+    flags: ["--jsonl"],
+    summary: "Treat input as newline-delimited JSON. Streams with jq -n -c, or jq -s -c with --count.",
+  },
+  { flags: ["--count"], summary: "Output item or key count" },
+  {
+    flags: ["--head"],
+    value: "<n>",
+    summary: `Maximum items to emit, ${MIN_HEAD} to ${MAX_HEAD}. Default is ${DEFAULT_HEAD}.`,
+  },
+  {
+    flags: ["--max-bytes"],
+    value: "<n>",
+    summary: `Maximum stdout bytes before UTF-8 truncation, ${MIN_MAX_BYTES} to ${MAX_MAX_BYTES}. Default is ${DEFAULT_MAX_BYTES}.`,
+  },
+  { flags: ["--raw"], summary: "Emit raw strings without JSON quotes. Uses jq -r." },
+  { flags: ["--json"], summary: "Emit errors as { error, code, hint } JSON on stderr" },
+  { flags: ["--check-deps"], summary: "Verify jq is available on PATH and exit" },
+  { flags: ["--help", "-h"], summary: "Show this help text" },
+];
+
+export const VALID_FLAGS: readonly string[] = FLAG_SPECS.flatMap((spec) => spec.flags);
+
+function formatOptionsHelp(specs: readonly FlagSpec[]): string {
+  const labels = specs.map((spec) => `${spec.flags.join(", ")}${spec.value ? ` ${spec.value}` : ""}`);
+  const width = Math.max(...labels.map((label) => label.length)) + 2;
+  return specs.map((spec, i) => `  ${labels[i].padEnd(width)}${spec.summary}`).join("\n");
+}
+
+function formatExtraArgHint(arg: string, expr: string | undefined): string {
+  if (expr !== undefined) return `Pass a single input file. Example: ${USAGE_EXAMPLE}`;
+  const quoted = arg.includes("'") ? JSON.stringify(arg) : `'${arg}'`;
+  return `Pass a single input file. To pass a jq expression, use --get ${quoted}. Example: ${USAGE_EXAMPLE}`;
+}
+
 export const HELP_TEXT = `jsonq queries JSON and JSONL files or stdin non-interactively through jq with capped output.
 
 Usage:
@@ -61,19 +108,7 @@ Usage:
   bun skills/jsonq/scripts/jsonq.ts --check-deps [--json]
 
 Options:
-  --path <file>         Input JSON or JSONL file. Also accepted as a positional argument.
-  --stdin               Read JSON or JSONL from stdin
-  --keys                List object keys or array indices
-  --get <expr>          jq expression to evaluate. Alias of --filter.
-  --filter <expr>       Alias of --get
-  --jsonl               Treat input as newline-delimited JSON. Streams with jq -n -c, or jq -s -c with --count.
-  --count               Output item or key count
-  --head <n>            Maximum items to emit, ${MIN_HEAD} to ${MAX_HEAD}. Default is ${DEFAULT_HEAD}.
-  --max-bytes <n>       Maximum stdout bytes before UTF-8 truncation, ${MIN_MAX_BYTES} to ${MAX_MAX_BYTES}. Default is ${DEFAULT_MAX_BYTES}.
-  --raw                 Emit raw strings without JSON quotes. Uses jq -r.
-  --json                Emit errors as { error, code, hint } JSON on stderr
-  --check-deps          Verify jq is available on PATH and exit
-  --help, -h            Show this help text
+${formatOptionsHelp(FLAG_SPECS)}
 
 Examples:
   bun skills/jsonq/scripts/jsonq.ts --check-deps
@@ -264,7 +299,7 @@ export function parseArgs(argv: string[]): ParseResult {
             ok: false,
             code: "usage",
             message: `Unknown flag "${arg}".`,
-            hint: `Run with --help. Example: ${USAGE_EXAMPLE}`,
+            hint: `Valid flags: ${VALID_FLAGS.join(", ")}. Run --help for examples.`,
             json,
           };
         }
@@ -273,7 +308,7 @@ export function parseArgs(argv: string[]): ParseResult {
             ok: false,
             code: "usage",
             message: `Unexpected extra file argument "${arg}". Input is already "${path}".`,
-            hint: `Pass a single input file. Example: ${USAGE_EXAMPLE}`,
+            hint: formatExtraArgHint(arg, expr),
             json,
           };
         }

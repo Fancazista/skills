@@ -2,7 +2,16 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
-import { buildJqArgs, buildJqFilter, formatError, HELP_TEXT, MISSING_JQ_HINT, parseArgs, truncateUtf8 } from "./jsonq";
+import {
+  buildJqArgs,
+  buildJqFilter,
+  formatError,
+  HELP_TEXT,
+  MISSING_JQ_HINT,
+  parseArgs,
+  truncateUtf8,
+  VALID_FLAGS,
+} from "./jsonq";
 
 const SCRIPT_PATH = resolve(import.meta.dir, "jsonq.ts");
 
@@ -144,6 +153,50 @@ describe("parseArgs", () => {
       kind: "run",
       options: { path: "--json", json: false },
     });
+  });
+
+  it("lists every valid flag in unknown-flag hints and keeps VALID_FLAGS in sync with parseArgs", () => {
+    const unknown = parseArgs(["--max-items", "50", "--path", "data.json"]);
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) {
+      expect(unknown.message).toContain('Unknown flag "--max-items"');
+      for (const flag of VALID_FLAGS) {
+        expect(unknown.hint).toContain(flag);
+        expect(HELP_TEXT).toContain(flag);
+      }
+      expect(unknown.hint).toContain("--head");
+      expect(unknown.hint).toContain("--max-bytes");
+      expect(unknown.hint).toContain("-h");
+    }
+
+    for (const flag of VALID_FLAGS) {
+      const res = parseArgs([flag]);
+      if (!res.ok) {
+        expect(res.message).not.toContain("Unknown flag");
+      }
+    }
+  });
+
+  it("suggests --get with safe quoting on extra positional args only when expr is unset", () => {
+    const jqExpr = ".projects[] | {name, title, updateTime}";
+    const extraNoExpr = parseArgs(["data.json", jqExpr]);
+    expect(extraNoExpr.ok).toBe(false);
+    if (!extraNoExpr.ok) {
+      expect(extraNoExpr.hint).toContain(`--get '${jqExpr}'`);
+    }
+
+    const withSingleQuote = "select(.name == 'a')";
+    const extraSingleQuote = parseArgs(["data.json", withSingleQuote]);
+    expect(extraSingleQuote.ok).toBe(false);
+    if (!extraSingleQuote.ok) {
+      expect(extraSingleQuote.hint).toContain(`--get ${JSON.stringify(withSingleQuote)}`);
+    }
+
+    const extraWithExpr = parseArgs(["data.json", "--get", ".a", "other.json"]);
+    expect(extraWithExpr.ok).toBe(false);
+    if (!extraWithExpr.ok) {
+      expect(extraWithExpr.hint).not.toContain("--get 'other.json'");
+    }
   });
 });
 
