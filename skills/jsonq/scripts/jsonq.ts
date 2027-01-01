@@ -391,6 +391,17 @@ export function truncateUtf8(
   return { output: buf.subarray(0, end).toString("utf8") + note, truncated: true };
 }
 
+export function resolveJqErrorHint(stderrTrimmed: string): string {
+  if (/Could not open file/i.test(stderrTrimmed)) return IO_ERROR_HINT;
+  if (/Cannot index (?:array|string) with string/i.test(stderrTrimmed)) {
+    return "Inspect the structure first with --keys or --get '.[0]' --head 1, or iterate with '.[]'.";
+  }
+  if (/syntax error, unexpected INVALID_CHARACTER/i.test(stderrTrimmed)) {
+    return 'On PowerShell 5.1, inner " inside \'--get\' gets stripped by bun.exe. Use array projections like [.a, .b] instead of "\\(.a)" interpolation.';
+  }
+  return "Check the jq expression or input JSON. Run with --help for usage.";
+}
+
 export function formatError(err: CliError, json: boolean): string {
   if (json) {
     return JSON.stringify(err, null, 2);
@@ -544,7 +555,7 @@ async function main(): Promise<void> {
             {
               error: detail,
               code: isIoError ? "io" : "jq",
-              hint: isIoError ? IO_ERROR_HINT : "Check the jq expression or input JSON. Run with --help for usage.",
+              hint: resolveJqErrorHint(stderrTrimmed),
             },
             opts.json,
             1,

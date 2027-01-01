@@ -9,6 +9,7 @@ import {
   HELP_TEXT,
   MISSING_JQ_HINT,
   parseArgs,
+  resolveJqErrorHint,
   truncateUtf8,
   VALID_FLAGS,
 } from "./jsonq";
@@ -258,6 +259,20 @@ describe("truncateUtf8 and formatError", () => {
     expect(formatError(err, false)).toContain("brew install jq");
     expect(formatError(err, false)).toContain("sudo apt install jq");
     expect(JSON.parse(formatError(err, true))).toEqual(err);
+  });
+
+  it("returns actionable jq error hints for shape mismatches and PowerShell quote stripping", () => {
+    expect(resolveJqErrorHint('jq: error (at <stdin>:1): Cannot index array with string ("tasks")')).toContain(
+      "--keys",
+    );
+    expect(resolveJqErrorHint('jq: error (at <stdin>:1): Cannot index string with string ("name")')).toContain(".[]");
+    expect(
+      resolveJqErrorHint("jq: error: syntax error, unexpected INVALID_CHARACTER at <top-level>, line 1, column 22"),
+    ).toContain("PowerShell 5.1");
+    expect(resolveJqErrorHint("jq: error: Could not open file missing.json")).toContain("--stdin");
+    expect(resolveJqErrorHint("jq: error: some other jq failure")).toBe(
+      "Check the jq expression or input JSON. Run with --help for usage.",
+    );
   });
 });
 

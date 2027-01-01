@@ -13,3 +13,5 @@ description: >-
 Use [jsonq.ts](./scripts/jsonq.ts) for JSON and JSONL inspection. Run `bun ./scripts/jsonq.ts --help` for flags, examples, and exit codes, or `--check-deps` to verify `jq`.
 
 Without `--jsonl`, `--count` returns container length for a single array, object, or string, and emitted-item count otherwise. Use `--jsonl` to treat each emitted value as one item on single-element nested arrays such as `[[1,2,3]] --get .[]`.
+
+On Windows PowerShell 5.1, unescaped `"` inside single-quoted `--get` args is stripped before reaching `bun.exe`. Prefer array projections (`--get '[.a, .b]'`) over string interpolation (`"\(.a)"`), and inspect unknown shapes first with `--keys` or `--get '.[0]' --head 1`.
